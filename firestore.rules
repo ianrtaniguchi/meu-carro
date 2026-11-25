@@ -1,0 +1,266 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model ("Meu Carro" PWA - Projeto: meu-treino-2007)
+// ===============================================================
+//
+// Todos os dados do app "Meu Carro" são isolados por usuário sob:
+//   /users/{uid}/carro/app/{subcollection}/{docId}
+//
+// Onde `carro` é uma subcoleção do usuário `{uid}` e `app` é um documento fixo
+// dentro de `carro` (6 segmentos para documentos, 5 segmentos para subcoleções).
+// Isso permite compartilhar o mesmo projeto Firebase (`meu-treino-2007`)
+// com outros aplicativos sem colisão de coleções ou regras.
+//
+// Metadados comuns obrigatórios em todos os documentos (create/update):
+//   - id: string (1..128 chars, igual ao docId, imutável em update)
+//   - schemaVersion: int (ex: 1, >= 1 e <= 100)
+//   - createdAt: string (ISO 8601 timestamp, imutável em update)
+//   - updatedAt: string (ISO 8601 timestamp)
+//
+// 1. Subcollection: users/{uid}/carro/app/cars/{docId}
+//    Fields:
+//      - id: string (required, immutable)
+//      - nickname: string (required, 1..100 chars)
+//      - brandModel: string (required, 1..150 chars)
+//      - year: int (required, 1900..2100)
+//      - plate: string (optional, 1..20 chars)
+//      - currentKm: number (required, 0..10000000)
+//      - schemaVersion: int (required)
+//      - createdAt: string (required, immutable)
+//      - updatedAt: string (required)
+//
+// 2. Subcollection: users/{uid}/carro/app/fuelings/{docId}
+//    Fields:
+//      - id: string (required, immutable)
+//      - carId: string (required, 1..128 chars)
+//      - date: string (required, YYYY-MM-DD, 10..30 chars)
+//      - km: number (required, 0..10000000)
+//      - liters: number (required, > 0 and <= 10000)
+//      - totalCost: number (required, >= 0 and <= 1000000)
+//      - pricePerLiter: number (required, >= 0 and <= 100000)
+//      - fuelType: string (required, in ['gasolina', 'gasolina_aditivada', 'etanol', 'diesel', 'gnv'])
+//      - station: string (optional, 1..150 chars)
+//      - fullTank: bool (required)
+//      - notes: string (optional, 1..1000 chars)
+//      - schemaVersion: int (required)
+//      - createdAt: string (required, immutable)
+//      - updatedAt: string (required)
+//
+// 3. Subcollection: users/{uid}/carro/app/maintenances/{docId}
+//    Fields:
+//      - id: string (required, immutable)
+//      - carId: string (required, 1..128 chars)
+//      - type: string (required, in ['troca_oleo', 'filtros', 'pneus', 'freios', 'revisao', 'bateria', 'alinhamento_balanceamento', 'outro'])
+//      - customTypeLabel: string (optional, 1..150 chars)
+//      - date: string (required, YYYY-MM-DD, 10..30 chars)
+//      - km: number (required, 0..10000000)
+//      - cost: number (required, >= 0 and <= 10000000)
+//      - workshop: string (optional, 1..150 chars)
+//      - notes: string (optional, 1..2000 chars)
+//      - nextDueKmInterval: number (optional, > 0 and <= 1000000)
+//      - nextDueMonthsInterval: number (optional, > 0 and <= 240)
+//      - nextDueKm: number (optional, >= 0 and <= 20000000)
+//      - nextDueDate: string (optional, YYYY-MM-DD, 10..30 chars)
+//      - schemaVersion: int (required)
+//      - createdAt: string (required, immutable)
+//      - updatedAt: string (required)
+//
+// 4. Subcollection: users/{uid}/carro/app/settings/{docId} (docId: 'app_settings')
+//    Fields:
+//      - id: string (required, immutable)
+//      - activeCarId: string or null (required, max 128 chars if string)
+//      - lastBackupAt: string or null (required, max 40 chars if string)
+//      - storagePersisted: bool (optional)
+//      - schemaVersion: int (required)
+//      - createdAt: string (required, immutable)
+//      - updatedAt: string (required)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function validStringLength(field, minLen, maxLen) {
+      return request.resource.data[field] is string &&
+        request.resource.data[field].size() >= minLen &&
+        request.resource.data[field].size() <= maxLen;
+    }
+
+    function isValidOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+        (request.resource.data[field] is string &&
+         request.resource.data[field].size() >= minLen &&
+         request.resource.data[field].size() <= maxLen);
+    }
+
+    function isValidNullableString(field, minLen, maxLen) {
+      return (field in request.resource.data) &&
+        (request.resource.data[field] == null ||
+         (request.resource.data[field] is string &&
+          request.resource.data[field].size() >= minLen &&
+          request.resource.data[field].size() <= maxLen));
+    }
+
+    function isValidOptionalNumber(field, minVal, maxVal) {
+      return !(field in request.resource.data) ||
+        (request.resource.data[field] is number &&
+         request.resource.data[field] >= minVal &&
+         request.resource.data[field] <= maxVal);
+    }
+
+    // Valida formato de string ISO 8601 (ex: 2026-11-25T01:44:21.000Z)
+    function isValidISODateString(dateStr) {
+      return dateStr is string &&
+        dateStr.size() >= 10 &&
+        dateStr.size() <= 40 &&
+        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}.*");
+    }
+
+    function hasValidCommonMetadata(docId) {
+      let data = request.resource.data;
+      return hasRequiredFields(['id', 'schemaVersion', 'createdAt', 'updatedAt']) &&
+        data.id is string && data.id == docId && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 100 &&
+        isValidISODateString(data.createdAt) &&
+        isValidISODateString(data.updatedAt);
+    }
+
+    function areCommonImmutableFieldsUnchanged() {
+      return request.resource.data.id == resource.data.id &&
+        request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    // ===============================================================
+    // Domain Validators ("Meu Carro")
+    // ===============================================================
+
+    function isValidCarDoc(docId) {
+      let data = request.resource.data;
+      return hasValidCommonMetadata(docId) &&
+        hasRequiredFields(['id', 'nickname', 'brandModel', 'year', 'currentKm', 'schemaVersion', 'createdAt', 'updatedAt']) &&
+        hasOnlyAllowedFields(['id', 'nickname', 'brandModel', 'year', 'plate', 'currentKm', 'schemaVersion', 'createdAt', 'updatedAt']) &&
+        validStringLength('nickname', 1, 100) &&
+        validStringLength('brandModel', 1, 150) &&
+        data.year is int && data.year >= 1900 && data.year <= 2100 &&
+        isValidOptionalString('plate', 1, 20) &&
+        data.currentKm is number && data.currentKm >= 0 && data.currentKm <= 10000000;
+    }
+
+    function isValidFuelingDoc(docId) {
+      let data = request.resource.data;
+      return hasValidCommonMetadata(docId) &&
+        hasRequiredFields(['id', 'carId', 'date', 'km', 'liters', 'totalCost', 'pricePerLiter', 'fuelType', 'fullTank', 'schemaVersion', 'createdAt', 'updatedAt']) &&
+        hasOnlyAllowedFields(['id', 'carId', 'date', 'km', 'liters', 'totalCost', 'pricePerLiter', 'fuelType', 'station', 'fullTank', 'notes', 'schemaVersion', 'createdAt', 'updatedAt']) &&
+        validStringLength('carId', 1, 128) &&
+        isValidISODateString(data.date) &&
+        data.km is number && data.km >= 0 && data.km <= 10000000 &&
+        data.liters is number && data.liters > 0 && data.liters <= 10000 &&
+        data.totalCost is number && data.totalCost >= 0 && data.totalCost <= 1000000 &&
+        data.pricePerLiter is number && data.pricePerLiter >= 0 && data.pricePerLiter <= 100000 &&
+        data.fuelType in ['gasolina', 'gasolina_aditivada', 'etanol', 'diesel', 'gnv'] &&
+        isValidOptionalString('station', 1, 150) &&
+        data.fullTank is bool &&
+        isValidOptionalString('notes', 1, 1000);
+    }
+
+    function isValidMaintenanceDoc(docId) {
+      let data = request.resource.data;
+      return hasValidCommonMetadata(docId) &&
+        hasRequiredFields(['id', 'carId', 'type', 'date', 'km', 'cost', 'schemaVersion', 'createdAt', 'updatedAt']) &&
+        hasOnlyAllowedFields([
+          'id', 'carId', 'type', 'customTypeLabel', 'date', 'km', 'cost',
+          'workshop', 'notes', 'nextDueKmInterval', 'nextDueMonthsInterval',
+          'nextDueKm', 'nextDueDate', 'schemaVersion', 'createdAt', 'updatedAt'
+        ]) &&
+        validStringLength('carId', 1, 128) &&
+        data.type in ['troca_oleo', 'filtros', 'pneus', 'freios', 'revisao', 'bateria', 'alinhamento_balanceamento', 'outro'] &&
+        isValidOptionalString('customTypeLabel', 1, 150) &&
+        isValidISODateString(data.date) &&
+        data.km is number && data.km >= 0 && data.km <= 10000000 &&
+        data.cost is number && data.cost >= 0 && data.cost <= 10000000 &&
+        isValidOptionalString('workshop', 1, 150) &&
+        isValidOptionalString('notes', 1, 2000) &&
+        isValidOptionalNumber('nextDueKmInterval', 1, 1000000) &&
+        isValidOptionalNumber('nextDueMonthsInterval', 1, 240) &&
+        isValidOptionalNumber('nextDueKm', 0, 20000000) &&
+        isValidOptionalString('nextDueDate', 10, 40);
+    }
+
+    function isValidSettingsDoc(docId) {
+      let data = request.resource.data;
+      return docId == 'app_settings' &&
+        hasValidCommonMetadata(docId) &&
+        hasRequiredFields(['id', 'activeCarId', 'lastBackupAt', 'schemaVersion', 'createdAt', 'updatedAt']) &&
+        hasOnlyAllowedFields(['id', 'activeCarId', 'lastBackupAt', 'storagePersisted', 'schemaVersion', 'createdAt', 'updatedAt']) &&
+        isValidNullableString('activeCarId', 1, 128) &&
+        isValidNullableString('lastBackupAt', 10, 40) &&
+        (!('storagePersisted' in data) || data.storagePersisted is bool);
+    }
+
+    function isValidMeuCarroDoc(subcollection, docId) {
+      return (subcollection == 'cars' && isValidCarDoc(docId)) ||
+        (subcollection == 'fuelings' && isValidFuelingDoc(docId)) ||
+        (subcollection == 'maintenances' && isValidMaintenanceDoc(docId)) ||
+        (subcollection == 'settings' && isValidSettingsDoc(docId));
+    }
+
+    // ===============================================================
+    // INÍCIO DO BLOCO PARA COLAR NO PROJETO `meu-treino-2007`
+    // ===============================================================
+    //
+    // INSTRUÇÕES DE INTEGRAÇÃO NO FIREBASE CONSOLE (`meu-treino-2007`):
+    // Cole as funções auxiliares acima (ou o bloco simplificado abaixo)
+    // DENTRO de `match /databases/{database}/documents { ... }`,
+    // AO LADO das regras já existentes do app `meu-treino-2007`,
+    // SEM remover nem sobrescrever as regras dos outros aplicativos.
+    //
+    // Todos os dados do "Meu Carro" ficam estritamente sob:
+    //   /users/{uid}/carro/app/{subcollection}/{docId}
+    // ===============================================================
+
+    match /users/{uid}/carro/app/{subcollection}/{docId} {
+      allow read: if isOwner(uid) &&
+        subcollection in ['cars', 'fuelings', 'maintenances', 'settings'];
+
+      allow create: if isOwner(uid) &&
+        isValidMeuCarroDoc(subcollection, docId);
+
+      allow update: if isOwner(uid) &&
+        isValidMeuCarroDoc(subcollection, docId) &&
+        areCommonImmutableFieldsUnchanged();
+
+      allow delete: if isOwner(uid) &&
+        subcollection in ['cars', 'fuelings', 'maintenances', 'settings'];
+    }
+
+    // ===============================================================
+    // FIM DO BLOCO DO APP "MEU CARRO"
+    // ===============================================================
+
+    // Default deny para quaisquer outros caminhos não mapeados
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
