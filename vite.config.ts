@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
-  base: '/meu-carro/',
+  base: '/',
   plugins: [
     react(),
     VitePWA({
@@ -11,7 +11,7 @@ export default defineConfig({
       injectRegister: 'auto',
       includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
       manifest: {
-        id: '/meu-carro/',
+        id: '/',
         name: 'Meu Carro — Diário Automotivo',
         short_name: 'Meu Carro',
         description: 'PWA pessoal para controle de abastecimentos, consumo e manutenções do carro',
@@ -19,8 +19,8 @@ export default defineConfig({
         background_color: '#0d1117',
         display: 'standalone',
         orientation: 'portrait',
-        start_url: '/meu-carro/',
-        scope: '/meu-carro/',
+        start_url: '/',
+        scope: '/',
         lang: 'pt-BR',
         icons: [
           {

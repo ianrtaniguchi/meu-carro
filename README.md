@@ -62,7 +62,7 @@ As regras de segurança para `match /users/{uid}/carro/app/{subcollection}/{docI
 
 ## 🌐 Deploy no GitHub Pages
 
-O projeto está configurado com `base: '/meu-carro/'` no [`vite.config.ts`](file:///c:/Users/Usuario/Desktop/Github/meu-carro/vite.config.ts) e conta com o workflow [`.github/workflows/deploy.yml`](file:///c:/Users/Usuario/Desktop/Github/meu-carro/.github/workflows/deploy.yml):
+O projeto está configurado com `base: '/'` no [`vite.config.ts`](file:///c:/Users/Usuario/Desktop/Github/meu-carro/vite.config.ts) (publicado na raiz do domínio próprio `carro.taniguchi.dev`) e conta com o workflow [`.github/workflows/deploy.yml`](file:///c:/Users/Usuario/Desktop/Github/meu-carro/.github/workflows/deploy.yml):
 
 1. Cadastre os Secrets `VITE_FIREBASE_*` em **Settings → Secrets and variables → Actions** no repositório `ianrtaniguchi/meu-carro`.
 2. Suba o código para a branch `main`.

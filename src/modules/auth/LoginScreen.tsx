@@ -44,7 +44,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       case 'auth/popup-closed-by-user':
         return 'O login com Google foi fechado antes de concluir.';
       case 'auth/unauthorized-domain':
-        return 'Domínio não autorizado no Firebase Auth. Adicione ianrtaniguchi.github.io (ou localhost) em Authentication > Settings > Authorized domains.';
+        return 'Domínio não autorizado no Firebase Auth. Adicione carro.taniguchi.dev (ou localhost) em Authentication > Settings > Authorized domains.';
       default:
         return err instanceof Error ? err.message : 'Não foi possível entrar.';
     }
